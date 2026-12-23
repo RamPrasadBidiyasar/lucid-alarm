@@ -12,7 +12,7 @@ public class ReminderReceiver extends BroadcastReceiver {
         if (StayAwake.ACTION_PROMPT.equals(action)) {
             StayAwake.postPrompt(context);
         } else if (StayAwake.ACTION_DEADLINE.equals(action)) {
-            StayAwake.resume(context);
+            StayAwake.deadlineReached(context);
         } else if (BedtimeCheck.ACTION.equals(action)) {
             BedtimeCheck.run(context);
         }

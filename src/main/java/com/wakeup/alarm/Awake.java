@@ -17,15 +17,23 @@ public final class Awake {
         long now = System.currentTimeMillis();
         int remaining = Scheduler.remainingToday(c);
         int stopped = MorningState.stopped(c);
-        boolean emergency = "emergency".equals(how);
-        String text = emergency
-                ? "Emergency stop at " + Fmt.time(now)
-                : "Awake at " + Fmt.time(now) + (stopped > 0 ? " after " + stopped + (stopped == 1 ? " ring" : " rings") : "");
+        String text = "Awake at " + Fmt.time(now)
+                + (stopped > 0 ? " after " + stopped + (stopped == 1 ? " ring" : " rings") : "");
         MorningState.setConfirmed(c, remaining, text);
         MorningState.logHistory(c, how, stopped, now, text);
         Scheduler.scheduleNext(c);
         RingService.send(c, RingService.ACTION_STOP_ALL);
-        // Start stay-awake check whenever enabled, ensuring the user actually stays up
-        if (!emergency && MorningState.stayAwake(c)) StayAwake.schedule(c);
+        if (MorningState.stayAwake(c)) StayAwake.schedule(c, 1);
+    }
+
+    /** Silences the current ring only. The next one still comes, so this is no way around walking. */
+    public static void emergencyStop(Context c) {
+        if (!RingService.test) {
+            long now = System.currentTimeMillis();
+            String text = "Emergency stop at " + Fmt.time(now);
+            MorningState.setResult(c, text);
+            MorningState.logHistory(c, "emergency", MorningState.stopped(c), now, text);
+        }
+        RingService.send(c, RingService.ACTION_STOP_ALL);
     }
 }

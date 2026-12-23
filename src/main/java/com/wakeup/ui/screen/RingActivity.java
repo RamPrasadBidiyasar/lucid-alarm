@@ -1,5 +1,6 @@
 package com.wakeup.ui.screen;
 
+import android.content.Context;
 import android.content.Intent;
 import android.graphics.Paint;
 import android.os.Bundle;
@@ -23,6 +24,7 @@ import com.wakeup.alarm.Scheduler;
 import com.wakeup.data.MorningState;
 import com.wakeup.data.PlanStore;
 import com.wakeup.model.Plan;
+import com.wakeup.steps.StepCounter;
 import com.wakeup.ui.BaseActivity;
 import com.wakeup.ui.Paste;
 import com.wakeup.ui.UI;
@@ -39,6 +41,14 @@ public class RingActivity extends BaseActivity {
     private VolumeBars bars;
     private boolean leaving;
     private int holdLeft;
+    private boolean confirmNext;
+
+    /** Where a ring should take you: the ring screen, or straight to confirming once a mission is solved. */
+    public static Intent currentStep(Context c, String planId, boolean test) {
+        return !test && MorningState.missionDone(c)
+                ? WalkActivity.confirmIntent(c, planId)
+                : new Intent(c, RingActivity.class);
+    }
 
     @Override
     protected void onCreate(Bundle b) {
@@ -48,6 +58,7 @@ public class RingActivity extends BaseActivity {
     }
 
     private void build() {
+        confirmNext = !RingService.test && MorningState.missionDone(this);
         FrameLayout stack = new FrameLayout(this);
         PulseView pulse = new PulseView(this, UI.ON_AMBER);
         stack.addView(pulse, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(560)));
@@ -92,63 +103,62 @@ public class RingActivity extends BaseActivity {
 
         col.addView(UI.spacer(this, 1f));
 
-        // Path 1: stops this ring only
-        TextView s1 = UI.caption(this, "STOPS THIS RING ONLY", UI.ON_AMBER);
-        s1.setGravity(Gravity.CENTER);
-        s1.setPadding(0, 0, 0, dp(8));
-        col.addView(s1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // Path 1: stops this ring only. Gone once a mission is solved, so nothing is asked twice.
+        if (!confirmNext) {
+            TextView s1 = UI.caption(this, "STOPS THIS RING ONLY", UI.ON_AMBER);
+            s1.setGravity(Gravity.CENTER);
+            s1.setPadding(0, 0, 0, dp(8));
+            col.addView(s1, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        LinearLayout solve = new LinearLayout(this);
-        solve.setGravity(Gravity.CENTER);
-        solve.setMinimumHeight(dp(72));
-        solve.setBackground(UI.press(UI.rr(this, UI.ON_AMBER, 500), UI.rr(this, 0xFF000000, 500)));
-        solve.addView(new IconView(this, IconView.CALC, UI.AMBER).stroke(1.9f), new LinearLayout.LayoutParams(dp(26), dp(26)));
-        TextView st = UI.text(this, "Solve to stop", 22, UI.AMBER, UI.BOLD);
-        st.setPadding(dp(12), 0, 0, 0);
-        solve.addView(st);
-        solve.setClickable(true);
-        solve.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                UI.haptic(v, UI.H_TICK);
-                startActivity(new Intent(RingActivity.this, MissionActivity.class));
-            }
-        });
-        col.addView(solve, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        // Path 2: cancels everything left today
-        View rule = UI.hairline(this, UI.ON_AMBER);
-        rule.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
-        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2));
-        rl.topMargin = dp(20);
-        col.addView(rule, rl);
-
-        int rem = Scheduler.remainingToday(this);
-        String scope = rem > 0 ? "CANCELS ALL " + rem + " REMAINING TODAY" : "FINAL RING OF TODAY";
-        TextView s2 = UI.caption(this, scope, UI.ON_AMBER);
-        s2.setGravity(Gravity.CENTER);
-        s2.setPadding(0, dp(16), 0, dp(8));
-        col.addView(s2, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        Plan plan = RingService.planId != null ? PlanStore.get(this, RingService.planId) : null;
-        String upText = "I'm up. Confirm awake";
-        if (plan != null) {
-            if (Plan.CONFIRM_PHRASE.equals(plan.confirm)) upText = "I'm up. Type phrase";
-            else if (Plan.CONFIRM_HOLD.equals(plan.confirm)) upText = "I'm up. Hold 5 sec";
-            else if (Plan.CONFIRM_NFC.equals(plan.confirm)) upText = "I'm up. Tap tag";
-            else upText = "I'm up. Scan code";
+            LinearLayout solve = new LinearLayout(this);
+            solve.setGravity(Gravity.CENTER);
+            solve.setMinimumHeight(dp(72));
+            solve.setBackground(UI.press(UI.rr(this, UI.ON_AMBER, 500), UI.rr(this, 0xFF000000, 500)));
+            solve.addView(new IconView(this, IconView.CALC, UI.AMBER).stroke(1.9f), new LinearLayout.LayoutParams(dp(26), dp(26)));
+            TextView st = UI.text(this, "Solve to stop", 22, UI.AMBER, UI.BOLD);
+            st.setPadding(dp(12), 0, 0, 0);
+            solve.addView(st);
+            solve.setClickable(true);
+            solve.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    UI.haptic(v, UI.H_TICK);
+                    startActivity(new Intent(RingActivity.this, MissionActivity.class));
+                }
+            });
+            col.addView(solve, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         }
-        TextView up = UI.pill(this, upText, 0, 0x22000000, UI.ON_AMBER, UI.ON_AMBER, 56, 17);
-        up.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                UI.haptic(v, UI.H_TICK);
-                Intent i = new Intent(RingActivity.this, ScanActivity.class);
-                if (RingService.planId != null) i.putExtra("planId", RingService.planId);
-                startActivity(i);
-            }
-        });
-        col.addView(up, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Path 2: cancels everything left today. Only offered when it takes getting out of bed.
+        Plan plan = RingService.planId != null ? PlanStore.get(this, RingService.planId) : null;
+        if (confirmNext || plan == null || !plan.confirmsInBed()) {
+            View rule = UI.hairline(this, UI.ON_AMBER);
+            rule.setLayoutParams(new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
+            LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2));
+            rl.topMargin = dp(20);
+            col.addView(rule, rl);
+
+            int rem = Scheduler.remainingToday(this);
+            String scope = rem > 0 ? "CANCELS ALL " + rem + " REMAINING TODAY" : "FINAL RING OF TODAY";
+            TextView s2 = UI.caption(this, scope, UI.ON_AMBER);
+            s2.setGravity(Gravity.CENTER);
+            s2.setPadding(0, dp(16), 0, dp(8));
+            col.addView(s2, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            String upText = "I'm up. Scan code";
+            if (plan == null || Plan.CONFIRM_WALK.equals(plan.confirm)) upText = "I'm up. Walk " + StepCounter.CONFIRM + " steps";
+            else if (Plan.CONFIRM_NFC.equals(plan.confirm)) upText = "I'm up. Tap tag";
+            else if (plan.confirmsInBed()) upText = "I'm up. Confirm";
+            TextView up = UI.pill(this, upText, 0, 0x22000000, UI.ON_AMBER, UI.ON_AMBER, 56, 17);
+            up.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    UI.haptic(v, UI.H_TICK);
+                    startActivity(WalkActivity.confirmIntent(RingActivity.this, RingService.planId));
+                }
+            });
+            col.addView(up, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
 
         hold = UI.text(this, "Hold 10 seconds for emergency stop", 13, UI.ON_AMBER, UI.MED);
         hold.setGravity(Gravity.CENTER);
@@ -193,7 +203,7 @@ public class RingActivity extends BaseActivity {
     private void emergencySheet() {
         final Sheet s = new Sheet(this);
         s.body.addView(UI.text(this, "Emergency stop", 24, UI.T1, UI.REG));
-        TextView d = UI.text(this, "Type this phrase to cancel the rest of today. The morning is logged as an emergency stop.", 15, UI.T2, UI.REG);
+        TextView d = UI.text(this, "Type this phrase to silence this ring. The next one still comes. It is logged as an emergency stop.", 15, UI.T2, UI.REG);
         d.setLineSpacing(0, 1.2f);
         d.setPadding(0, dp(8), 0, dp(12));
         s.body.addView(d);
@@ -209,7 +219,7 @@ public class RingActivity extends BaseActivity {
         in.setPadding(dp(16), dp(12), dp(16), dp(12));
         Paste.block(in);
         s.body.addView(in, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(52)));
-        final TextView go = UI.primary(this, "Stop everything today", 56);
+        final TextView go = UI.primary(this, "Stop this ring", 56);
         go.setAlpha(0.4f);
         go.setClickable(false);
         LinearLayout.LayoutParams gp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -229,8 +239,9 @@ public class RingActivity extends BaseActivity {
             public void onClick(View v) {
                 if (!in.getText().toString().trim().equalsIgnoreCase(MorningState.PHRASE)) return;
                 s.dismiss();
-                Awake.confirm(RingActivity.this, "emergency");
-                startActivity(new Intent(RingActivity.this, ClearedActivity.class));
+                leaving = true;
+                Awake.emergencyStop(RingActivity.this);
+                startActivity(new Intent(RingActivity.this, DismissedActivity.class).putExtra("planId", RingService.planId));
                 finish();
             }
         });
@@ -241,11 +252,14 @@ public class RingActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         leaving = false;
+        if (confirmNext != (!RingService.test && MorningState.missionDone(this))) build();
+        RingService.screenBusy = true;
         handler.post(refresh);
     }
 
     @Override
     protected void onPause() {
+        RingService.screenBusy = false;
         handler.removeCallbacks(refresh);
         super.onPause();
     }

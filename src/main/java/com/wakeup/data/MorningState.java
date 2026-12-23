@@ -2,6 +2,8 @@ package com.wakeup.data;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import com.wakeup.steps.WalkProgress;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -109,6 +111,22 @@ public final class MorningState {
         sp(c).edit().putString("stoppedDate", today()).putInt("stopped", stopped(c) + 1).apply();
     }
 
+    /** Once a mission is solved, later rings today go straight to the confirm step. */
+    public static boolean missionDone(Context c) {
+        return stopped(c) > 0;
+    }
+
+    // ---- steps of an unfinished walk --------------------------------------
+
+    public static int walkSteps(Context c) {
+        return WalkProgress.carriedOver(sp(c).getInt("walkSteps", 0), sp(c).getLong("walkAt", 0),
+                System.currentTimeMillis());
+    }
+
+    public static void setWalkSteps(Context c, int steps) {
+        sp(c).edit().putInt("walkSteps", steps).putLong("walkAt", System.currentTimeMillis()).apply();
+    }
+
     // ---- QR token and phrase ---------------------------------------------
 
     public static String qrToken(Context c) {
@@ -181,12 +199,17 @@ public final class MorningState {
         return sp(c).getLong("stayDeadline", 0);
     }
 
-    public static void setStayPending(Context c, long promptAt, long deadline) {
-        sp(c).edit().putLong("stayPromptAt", promptAt).putLong("stayDeadline", deadline).apply();
+    /** Which of the checks is pending, starting at 1. */
+    public static int stayRound(Context c) {
+        return sp(c).getInt("stayRound", 1);
+    }
+
+    public static void setStayPending(Context c, int round, long promptAt, long deadline) {
+        sp(c).edit().putInt("stayRound", round).putLong("stayPromptAt", promptAt).putLong("stayDeadline", deadline).apply();
     }
 
     public static void clearStayPending(Context c) {
-        sp(c).edit().remove("stayPromptAt").remove("stayDeadline").apply();
+        sp(c).edit().remove("stayRound").remove("stayPromptAt").remove("stayDeadline").apply();
     }
 
     // ---- 7-day accountability history ------------------------------------
@@ -259,6 +282,23 @@ public final class MorningState {
 
     public static void setVolumeGuard(Context c, boolean v) {
         sp(c).edit().putBoolean("volumeGuard", v).apply();
+    }
+
+    /** Whether the app already asked for a permission since it was installed or last updated. */
+    public static boolean askedFor(Context c, int which) {
+        return sp(c).getLong("asked" + which, 0) == updatedAt(c);
+    }
+
+    public static void setAskedFor(Context c, int which) {
+        sp(c).edit().putLong("asked" + which, updatedAt(c)).apply();
+    }
+
+    private static long updatedAt(Context c) {
+        try {
+            return c.getPackageManager().getPackageInfo(c.getPackageName(), 0).lastUpdateTime;
+        } catch (PackageManager.NameNotFoundException e) {
+            return 1;
+        }
     }
 
     public static boolean autoStartDone(Context c) {

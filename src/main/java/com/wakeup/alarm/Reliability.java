@@ -10,6 +10,7 @@ import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
 import com.wakeup.data.MorningState;
+import com.wakeup.steps.StepCounter;
 import java.lang.reflect.Method;
 import java.util.Locale;
 
@@ -19,6 +20,8 @@ import java.util.Locale;
  */
 public final class Reliability {
     public static final int EXACT = 0, FULLSCREEN = 1, NOTIFICATIONS = 2, BATTERY = 3, AUTOSTART = 4;
+    /** Makes step counting exact. The alarm rings without it, so it is not counted as an issue. */
+    public static final int STEPS = 5;
 
     private Reliability() {}
 
@@ -33,6 +36,8 @@ public final class Reliability {
             case BATTERY:
                 PowerManager pm = (PowerManager) c.getSystemService(Context.POWER_SERVICE);
                 return pm.isIgnoringBatteryOptimizations(c.getPackageName());
+            case STEPS:
+                return StepCounter.allowed(c);
             case AUTOSTART:
                 return !needsAutoStart() || MorningState.autoStartDone(c);
             default:

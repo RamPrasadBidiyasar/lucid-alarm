@@ -1,6 +1,8 @@
 package com.wakeup.ui.screen;
 
+import android.Manifest;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.nfc.NfcAdapter;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -13,6 +15,7 @@ import android.widget.TextView;
 import com.wakeup.data.MorningState;
 import com.wakeup.data.PlanStore;
 import com.wakeup.model.Plan;
+import com.wakeup.steps.StepCounter;
 import com.wakeup.ui.BaseActivity;
 import com.wakeup.ui.Rows;
 import com.wakeup.ui.Segmented;
@@ -47,6 +50,8 @@ public class MissionsActivity extends BaseActivity {
     }
 
     private final Item[] stopItems = {
+            new Item(Plan.MISSION_MIXED, "Mixed", "Math, typing or shake, new on every ring", IconView.SLIDERS,
+                    new String[]{"Easy", "Medium", "Hard"}, new String[]{"A gentle mix", "A fair mix", "A tough mix"}),
             new Item(Plan.MISSION_MATH, "Math", "Three problems", IconView.CALC,
                     new String[]{"Easy", "Medium", "Hard"}, new String[]{"7 + 5", "24 + 19", "24 × 5 − 18"}),
             new Item(Plan.MISSION_TYPING, "Typing", "Retype a sentence, paste blocked", IconView.KEYBOARD,
@@ -55,9 +60,11 @@ public class MissionsActivity extends BaseActivity {
                     new String[]{"30", "50", "100"}, new String[]{"Shake 30 times", "Shake 50 times", "Shake 100 times"})
     };
     private final Item[] confirmItems = {
-            new Item(Plan.CONFIRM_PHRASE, "Type a phrase", "Type a short affirmation to cancel alarms", IconView.KEYBOARD,
+            new Item(Plan.CONFIRM_WALK, "Walk", "Take the phone and walk. Nothing to set up", IconView.STEPS,
+                    new String[0], new String[]{StepCounter.CONFIRM + " steps"}),
+            new Item(Plan.CONFIRM_PHRASE, "Type a phrase", "Easy to do in bed", IconView.KEYBOARD,
                     new String[0], new String[]{"Type: I am awake"}),
-            new Item(Plan.CONFIRM_HOLD, "Hold 5 seconds", "Touch and hold button to prove you are up", IconView.CHECK,
+            new Item(Plan.CONFIRM_HOLD, "Hold 5 seconds", "Easy to do in bed", IconView.CHECK,
                     new String[0], new String[]{"Firm 5-second press with haptics"}),
             new Item(Plan.CONFIRM_QR, "Scan QR or Barcode", "Code or any bathroom item (toothpaste, soap)", IconView.QR,
                     new String[0], new String[]{"Walk there, then scan code or package"}),
@@ -130,7 +137,7 @@ public class MissionsActivity extends BaseActivity {
         tabs.addView(tab("Confirm awake", confirmTab, true), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         blurb.setText(confirmTab
-                ? "Completing this proves you are out of bed and cancels every remaining ring today."
+                ? "Completing this cancels every remaining ring today."
                 : "Solving it silences only the current ring. The next one still comes.");
 
         list.removeAllViews();
@@ -145,7 +152,7 @@ public class MissionsActivity extends BaseActivity {
         }
         list.addView(UI.hairline(this));
         list.addView(Rows.section(this, "LATER", false));
-        String[] later = confirmTab ? new String[]{"Photo of a place", "Steps"} : new String[]{"Memory", "Steps"};
+        String[] later = confirmTab ? new String[]{"Photo of a place"} : new String[]{"Memory"};
         for (String s : later) {
             LinearLayout r = new LinearLayout(this);
             r.setGravity(Gravity.CENTER_VERTICAL);
@@ -222,6 +229,11 @@ public class MissionsActivity extends BaseActivity {
             public void onClick(View v) {
                 if (confirmTab) plan.confirm = it.id;
                 else plan.mission = it.id;
+                if (Plan.CONFIRM_QR.equals(it.id)
+                        && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                    // Ask now, not at 6 in the morning.
+                    requestPermissions(new String[]{Manifest.permission.CAMERA}, 11);
+                }
                 PlanStore.upsert(MissionsActivity.this, plan);
                 UI.haptic(v, UI.H_TICK);
                 render();

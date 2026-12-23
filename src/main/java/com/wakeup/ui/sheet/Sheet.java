@@ -7,6 +7,7 @@ import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
+import android.view.WindowManager;
 import android.widget.LinearLayout;
 import com.wakeup.R;
 import com.wakeup.ui.UI;
@@ -39,8 +40,10 @@ public class Sheet extends Dialog {
 
     @Override
     public void show() {
-        super.show();
         Window w = getWindow();
+        // Without this the keyboard covers the sheet, its text field and its buttons.
+        if (w != null) w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        super.show();
         if (w != null) {
             w.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             w.setGravity(Gravity.BOTTOM);

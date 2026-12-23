@@ -1,5 +1,6 @@
 package com.wakeup.ui.screen;
 
+import android.Manifest;
 import android.app.DatePickerDialog;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -74,6 +75,15 @@ public class SettingsActivity extends BaseActivity {
         render();
     }
 
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        // Android stops showing the pop-up after two refusals. Then only its settings page works.
+        if (!Reliability.ok(this, Reliability.STEPS)
+                && !shouldShowRequestPermissionRationale(Manifest.permission.ACTIVITY_RECOGNITION)) {
+            Reliability.openSettings(this, Reliability.STEPS);
+        }
+    }
+
     private void render() {
         col.removeAllViews();
         int issues = Reliability.issueCount(this);
@@ -102,6 +112,15 @@ public class SettingsActivity extends BaseActivity {
         if (Reliability.needsAutoStart()) status("Auto-start", "Needed on some phone brands", Reliability.AUTOSTART);
 
         col.addView(Rows.section(this, "OPTIONAL", false));
+        if (!Reliability.ok(this, Reliability.STEPS)) {
+            Rows.add(col, "Step sensor", "Counts your steps more accurately", Rows.valueChevron(this, "Allow", false),
+                    new View.OnClickListener() {
+                        @Override
+                        public void onClick(View v) {
+                            requestPermissions(new String[]{Manifest.permission.ACTIVITY_RECOGNITION}, 1);
+                        }
+                    });
+        }
         Rows.add(col, "Alarm sounds", "Preview sound profiles", Rows.chevron(this), new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -115,7 +134,7 @@ public class SettingsActivity extends BaseActivity {
                         MorningState.setVolumeGuard(SettingsActivity.this, c);
                     }
                 }), null);
-        Rows.add(col, "Stay-awake check", "One prompt 5 min after you confirm",
+        Rows.add(col, "Stay-awake check", "Two short walks, 5 and 15 min after",
                 new SwitchView(this, MorningState.stayAwake(this), new SwitchView.OnChange() {
                     @Override
                     public void onChange(boolean c) {

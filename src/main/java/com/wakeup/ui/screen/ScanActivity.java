@@ -47,7 +47,6 @@ import com.wakeup.data.PlanStore;
 import com.wakeup.model.Plan;
 import com.wakeup.ui.BaseActivity;
 import com.wakeup.ui.Paste;
-import com.wakeup.ui.Segmented;
 import com.wakeup.ui.UI;
 import com.wakeup.ui.widget.IconView;
 import com.wakeup.ui.widget.ScanFrameView;
@@ -59,13 +58,14 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 /**
- * Final wake-up confirmation:
- * Offers Phrase, 5-Second Hold, Code/Barcode Scan, or NFC Tap without trapping the user.
+ * Final wake-up confirmation with the one method the routine uses: phrase, hold, scan or NFC tag.
+ * The only way to switch is to walk instead, so there is never an easier option on this screen.
  */
 public class ScanActivity extends BaseActivity implements SurfaceHolder.Callback, Camera.PreviewCallback, SensorEventListener {
     public static final int MODE_PHRASE = 0;
     public static final int MODE_HOLD = 1;
     public static final int MODE_SCAN = 2;
+    public static final int MODE_NFC = 3;
 
     private static final String AFFIRMATION = "I am awake";
 
@@ -90,12 +90,12 @@ public class ScanActivity extends BaseActivity implements SurfaceHolder.Callback
     private int pw, ph;
     private int activeMode = MODE_PHRASE;
     private int holdSeconds = 5;
-    private boolean nfcTriggered;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         setupLockscreen();
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
         // Support QR and standard retail packaging barcodes (toothpaste, shampoo, soap)
         Map<DecodeHintType, Object> hints = new EnumMap<DecodeHintType, Object>(DecodeHintType.class);
@@ -115,10 +115,8 @@ public class ScanActivity extends BaseActivity implements SurfaceHolder.Callback
 
         if (plan != null) {
             if (Plan.CONFIRM_HOLD.equals(plan.confirm)) activeMode = MODE_HOLD;
-            else if (Plan.CONFIRM_QR.equals(plan.confirm) && MorningState.qrReady(this)) activeMode = MODE_SCAN;
-            else activeMode = MODE_PHRASE;
-        } else {
-            activeMode = MODE_PHRASE;
+            else if (Plan.CONFIRM_QR.equals(plan.confirm)) activeMode = MODE_SCAN;
+            else if (Plan.CONFIRM_NFC.equals(plan.confirm)) activeMode = MODE_NFC;
         }
 
         nfc = NfcAdapter.getDefaultAdapter(this);
@@ -140,7 +138,7 @@ public class ScanActivity extends BaseActivity implements SurfaceHolder.Callback
         back.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                finish();
+                onBackPressed();
             }
         });
         bar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
@@ -174,16 +172,6 @@ public class ScanActivity extends BaseActivity implements SurfaceHolder.Callback
         sub.setPadding(0, dp(6), 0, 0);
         head.addView(sub);
 
-        // Mode switch tabs
-        Segmented tabs = new Segmented(this, new String[]{"Phrase", "Hold 5s", "Scan"}, activeMode, new Segmented.OnSelect() {
-            @Override
-            public void onSelect(int index) {
-                switchMode(index);
-            }
-        });
-        LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tp.topMargin = dp(16);
-        head.addView(tabs, tp);
         root.addView(head);
 
         panel = new FrameLayout(this);
@@ -215,8 +203,18 @@ public class ScanActivity extends BaseActivity implements SurfaceHolder.Callback
         LinearLayout foot = new LinearLayout(this);
         foot.setGravity(Gravity.CENTER_VERTICAL);
         foot.setPadding(dp(24), dp(4), dp(24), dp(12));
-        TextView nfcHint = UI.text(this, "NFC tag tap is always accepted.", 13, UI.T3, UI.REG);
-        foot.addView(nfcHint, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView walk = UI.text(this, "Can't do this now? Walk instead", 15, UI.AMBER, UI.BOLD);
+        walk.setGravity(Gravity.CENTER_VERTICAL);
+        walk.setMinHeight(dp(48));
+        walk.setClickable(true);
+        walk.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startActivity(new Intent(ScanActivity.this, WalkActivity.class));
+                finish();
+            }
+        });
+        foot.addView(walk, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
         flashBtn = new FrameLayout(this);
         flashBtn.setBackground(UI.outline(this, 0, UI.LINE2, 1f, 24));
@@ -251,7 +249,11 @@ public class ScanActivity extends BaseActivity implements SurfaceHolder.Callback
             startCamera();
         } else {
             stopCamera();
-            if (mode == MODE_HOLD) {
+            if (mode == MODE_NFC) {
+                h1.setText("Tap your tag");
+                sub.setText("Hold the phone against your NFC sticker.");
+                if (nfc == null || !nfc.isEnabled()) message.setText("NFC is off. Turn it on, or walk instead.");
+            } else if (mode == MODE_HOLD) {
                 h1.setText("Hold 5 seconds");
                 sub.setText("Touch and hold the button below to prove you are up.");
                 buildHoldPanel();
@@ -434,7 +436,7 @@ public class ScanActivity extends BaseActivity implements SurfaceHolder.Callback
             startCamera();
         } else {
             message.setTextColor(UI.ERR);
-            message.setText("Camera permission denied. Switch to Phrase or Hold above.");
+            message.setText("Camera is not allowed. Walk instead.");
         }
     }
 
@@ -483,7 +485,7 @@ public class ScanActivity extends BaseActivity implements SurfaceHolder.Callback
         } catch (Exception e) {
             stopCamera();
             message.setTextColor(UI.ERR);
-            message.setText("Camera could not open. Switch to Phrase or Hold above.");
+            message.setText("Camera could not open. Walk instead.");
         }
     }
 
@@ -573,7 +575,7 @@ public class ScanActivity extends BaseActivity implements SurfaceHolder.Callback
         done = true;
         UI.haptic(message, UI.H_CONFIRM);
         stopCamera();
-        String how = nfcTriggered ? "nfc" : (activeMode == MODE_SCAN ? "scan" : activeMode == MODE_HOLD ? "hold" : "phrase");
+        String how = activeMode == MODE_NFC ? "nfc" : (activeMode == MODE_SCAN ? "scan" : activeMode == MODE_HOLD ? "hold" : "phrase");
         Awake.confirm(this, how);
         startActivity(new Intent(this, ClearedActivity.class));
         finish();
@@ -582,12 +584,11 @@ public class ScanActivity extends BaseActivity implements SurfaceHolder.Callback
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
-        if (intent != null) {
+        if (intent != null && activeMode == MODE_NFC) {
             String act = intent.getAction();
             if (NfcAdapter.ACTION_TAG_DISCOVERED.equals(act)
                     || NfcAdapter.ACTION_NDEF_DISCOVERED.equals(act)
                     || NfcAdapter.ACTION_TECH_DISCOVERED.equals(act)) {
-                nfcTriggered = true;
                 success();
             }
         }
@@ -607,6 +608,7 @@ public class ScanActivity extends BaseActivity implements SurfaceHolder.Callback
 
     @Override
     protected void onPause() {
+        RingService.screenBusy = false;
         if (sensors != null) sensors.unregisterListener(this);
         if (nfc != null) {
             try { nfc.disableForegroundDispatch(this); } catch (Exception ignored) {}
@@ -618,6 +620,7 @@ public class ScanActivity extends BaseActivity implements SurfaceHolder.Callback
     @Override
     protected void onResume() {
         super.onResume();
+        RingService.screenBusy = true;
         if (lightSensor != null && sensors != null) {
             sensors.registerListener(this, lightSensor, SensorManager.SENSOR_DELAY_NORMAL);
         }
@@ -632,6 +635,13 @@ public class ScanActivity extends BaseActivity implements SurfaceHolder.Callback
             } catch (Exception ignored) {}
         }
         if (activeMode == MODE_SCAN) startCamera();
+    }
+
+    @Override
+    public void onBackPressed() {
+        // While it rings, back leads to the ring screen, where the emergency stop is.
+        if (RingService.ringing) startActivity(new Intent(this, RingActivity.class));
+        finish();
     }
 
     @Override

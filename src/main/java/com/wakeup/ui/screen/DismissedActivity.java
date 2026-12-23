@@ -2,6 +2,8 @@ package com.wakeup.ui.screen;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -12,18 +14,47 @@ import com.wakeup.alarm.RingService;
 import com.wakeup.alarm.Scheduler;
 import com.wakeup.data.PlanStore;
 import com.wakeup.model.Plan;
+import com.wakeup.steps.StepCounter;
 import com.wakeup.ui.BaseActivity;
 import com.wakeup.ui.UI;
 import com.wakeup.ui.widget.IconView;
 import com.wakeup.util.Fmt;
 
-/** Ring stopped. Makes it plain that you are not marked awake until you scan. */
+/** Ring stopped. Makes it plain that you are not marked awake until you confirm. */
 public class DismissedActivity extends BaseActivity {
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private long stoppedRing;
+
+    /** The next ring came while this screen was open: move on to what it needs. */
+    private final Runnable watch = new Runnable() {
+        @Override
+        public void run() {
+            if (RingService.ringing && RingService.ringTimeMs != stoppedRing) {
+                startActivity(RingActivity.currentStep(DismissedActivity.this, RingService.planId, RingService.test));
+                finish();
+                return;
+            }
+            handler.postDelayed(this, 500);
+        }
+    };
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        handler.post(watch);
+    }
+
+    @Override
+    protected void onPause() {
+        handler.removeCallbacks(watch);
+        super.onPause();
+    }
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
         setupLockscreen();
+        stoppedRing = RingService.ringTimeMs;
         String pid = getIntent().getStringExtra("planId");
         if (pid == null) pid = RingService.planId;
         final Plan plan = pid != null ? PlanStore.get(this, pid) : null;
@@ -77,14 +108,18 @@ public class DismissedActivity extends BaseActivity {
         h.setPadding(0, dp(24), 0, dp(8));
         mid.addView(h);
 
-        String method = plan != null ? plan.confirm : Plan.CONFIRM_PHRASE;
+        String method = plan != null ? plan.confirm : Plan.CONFIRM_WALK;
         String desc;
         String btnLabel;
         int btnIcon = IconView.CHECK;
         String remainingStr = remaining == 0
                 ? "All rings complete for today. "
                 : (remaining == 1 ? "1 more ring scheduled today. " : remaining + " more rings scheduled today. ");
-        if (Plan.CONFIRM_PHRASE.equals(method)) {
+        if (Plan.CONFIRM_WALK.equals(method)) {
+            desc = remainingStr + "Walk " + StepCounter.CONFIRM + " steps with the phone to finish the morning.";
+            btnLabel = "Start walking";
+            btnIcon = IconView.STEPS;
+        } else if (Plan.CONFIRM_PHRASE.equals(method)) {
             desc = remainingStr + (remaining == 0 ? "Type phrase to confirm you are awake." : "Type your wake-up phrase to cancel all of them.");
             btnLabel = "Type phrase to wake up";
             btnIcon = IconView.KEYBOARD;
@@ -127,9 +162,7 @@ public class DismissedActivity extends BaseActivity {
         scan.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                Intent i = new Intent(DismissedActivity.this, ScanActivity.class);
-                if (targetPlanId != null) i.putExtra("planId", targetPlanId);
-                startActivity(i);
+                startActivity(WalkActivity.confirmIntent(DismissedActivity.this, targetPlanId));
             }
         });
         bottom.addView(scan, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));

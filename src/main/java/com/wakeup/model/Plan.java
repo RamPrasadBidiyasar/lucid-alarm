@@ -1,5 +1,6 @@
 package com.wakeup.model;
 
+import java.util.Random;
 import org.json.JSONException;
 import org.json.JSONObject;
 
@@ -8,6 +9,9 @@ public class Plan {
     public static final String MISSION_MATH = "math";
     public static final String MISSION_TYPING = "typing";
     public static final String MISSION_SHAKE = "shake";
+    /** A different mission on every ring, so stopping one never becomes a habit. */
+    public static final String MISSION_MIXED = "mixed";
+    public static final String CONFIRM_WALK = "walk";
     public static final String CONFIRM_QR = "qr";
     public static final String CONFIRM_PHRASE = "phrase";
     public static final String CONFIRM_NFC = "nfc";
@@ -23,9 +27,9 @@ public class Plan {
     public int interval = 5;
     public int days = 0x1F; // Mon to Fri
     public boolean enabled = true;
-    public String mission = MISSION_MATH;
+    public String mission = MISSION_MIXED;
     public int difficulty = 1; // 0 easy, 1 medium, 2 hard
-    public String confirm = CONFIRM_PHRASE;
+    public String confirm = CONFIRM_WALK;
     public String sound = SOUND_SIREN;
     public boolean quiet = true;
     public boolean vibration = true;
@@ -43,9 +47,25 @@ public class Plan {
         return (stopMin - startMin) / Math.max(1, interval) + 1;
     }
 
+    /** The mission for one ring. Mixed changes on every ring and starts differently each day. */
+    public String missionFor(long day, int ring) {
+        if (!MISSION_MIXED.equals(mission)) return mission;
+        String[] kinds = {MISSION_MATH, MISSION_TYPING, MISSION_SHAKE};
+        Random r = new Random(day * 7919);
+        int first = r.nextInt(3);
+        int step = 1 + r.nextInt(2);
+        return kinds[(first + step * ring) % 3];
+    }
+
+    /** These can be finished without standing up, so a mission has to come first. */
+    public boolean confirmsInBed() {
+        return CONFIRM_PHRASE.equals(confirm) || CONFIRM_HOLD.equals(confirm);
+    }
+
     public String missionLabel() {
         String n;
-        if (MISSION_TYPING.equals(mission)) n = "Typing";
+        if (MISSION_MIXED.equals(mission)) n = "Mixed";
+        else if (MISSION_TYPING.equals(mission)) n = "Typing";
         else if (MISSION_SHAKE.equals(mission)) n = "Shake";
         else n = "Math";
         String[][] d = {{"Easy", "Medium", "Hard"}, {"Short", "Medium", "Long"}, {"30", "50", "100"}};
@@ -54,6 +74,7 @@ public class Plan {
     }
 
     public String confirmLabel() {
+        if (CONFIRM_WALK.equals(confirm)) return "Walk 40 steps";
         if (CONFIRM_PHRASE.equals(confirm)) return "Type phrase";
         if (CONFIRM_HOLD.equals(confirm)) return "Hold 5 sec";
         if (CONFIRM_NFC.equals(confirm)) return "Tap NFC tag";

@@ -13,6 +13,7 @@ import org.json.JSONException;
 public final class PlanStore {
     private static final String PREFS = "plans";
     private static final String KEY = "list";
+    private static final String MOVED_TO_WALKING = "movedToWalking";
 
     private PlanStore() {}
 
@@ -23,6 +24,7 @@ public final class PlanStore {
         if (raw == null) {
             out = defaults();
             save(c, out);
+            sp.edit().putBoolean(MOVED_TO_WALKING, true).apply();
             return out;
         }
         try {
@@ -31,7 +33,20 @@ public final class PlanStore {
         } catch (JSONException e) {
             out = defaults();
         }
+        if (!sp.getBoolean(MOVED_TO_WALKING, false)) {
+            moveToWalking(out);
+            save(c, out);
+            sp.edit().putBoolean(MOVED_TO_WALKING, true).apply();
+        }
         return out;
+    }
+
+    /** Once, on update: routines that could be finished in bed now need walking and mixed missions. */
+    private static void moveToWalking(List<Plan> plans) {
+        for (Plan p : plans) {
+            if (p.confirmsInBed()) p.confirm = Plan.CONFIRM_WALK;
+            p.mission = Plan.MISSION_MIXED;
+        }
     }
 
     public static void save(Context c, List<Plan> plans) {
@@ -80,7 +95,6 @@ public final class PlanStore {
         e.stopMin = 10 * 60 + 30;
         e.interval = 10;
         e.days = 0x60;
-        e.mission = Plan.MISSION_TYPING;
         e.difficulty = 0;
         l.add(e);
 
@@ -91,7 +105,6 @@ public final class PlanStore {
         x.stopMin = 8 * 60;
         x.interval = 3;
         x.enabled = false;
-        x.mission = Plan.MISSION_SHAKE;
         x.difficulty = 1;
         l.add(x);
         return l;

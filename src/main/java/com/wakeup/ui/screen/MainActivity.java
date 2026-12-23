@@ -25,6 +25,7 @@ import com.wakeup.data.MorningState;
 import com.wakeup.data.PlanStore;
 import com.wakeup.model.Plan;
 import com.wakeup.ui.BaseActivity;
+import com.wakeup.ui.PermissionFlow;
 import com.wakeup.ui.Rows;
 import com.wakeup.ui.UI;
 import com.wakeup.ui.sheet.HistorySheet;
@@ -40,10 +41,17 @@ public class MainActivity extends BaseActivity {
     private String openId;
     private boolean firstRender = true;
     private static boolean splashShown;
+    private PermissionFlow permissions;
 
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
+        permissions = new PermissionFlow(this, new Runnable() {
+            @Override
+            public void run() {
+                render();
+            }
+        });
         frame = new FrameLayout(this);
         show(frame, UI.BG, false);
         Scheduler.scheduleNext(this); // self-heal: make sure the next ring is armed
@@ -53,9 +61,22 @@ public class MainActivity extends BaseActivity {
     protected void onResume() {
         super.onResume();
         if (RingService.ringing) {
-            startActivity(new Intent(this, RingActivity.class));
+            startActivity(RingActivity.currentStep(this, RingService.planId, RingService.test));
         }
+        boolean opening = !splashShown;
         render();
+        permissions.resume(opening ? 1800 : 400); // let the opening animation finish first
+    }
+
+    @Override
+    protected void onPause() {
+        permissions.pause();
+        super.onPause();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] names, int[] results) {
+        permissions.onResult(code);
     }
 
     private void render() {
@@ -140,7 +161,11 @@ public class MainActivity extends BaseActivity {
                 hero.addView(th);
             }
 
-            if (MorningState.skippedDate(this).length() == 0 && MorningState.pausedUntil(this).length() == 0
+            // Once this morning's rings have begun, skipping would be a one-tap way back to sleep.
+            long firstToday = Scheduler.firstRingOn(this, MorningState.today());
+            boolean morningBegan = Fmt.sameDay(n.time, System.currentTimeMillis())
+                    && firstToday > 0 && firstToday <= System.currentTimeMillis();
+            if (!morningBegan && MorningState.skippedDate(this).length() == 0 && MorningState.pausedUntil(this).length() == 0
                     && n.time - System.currentTimeMillis() <= 24 * 3600 * 1000L) {
                 final String nextDayKey = MorningState.dateKey(n.time);
                 boolean isToday = Fmt.sameDay(n.time, System.currentTimeMillis());
@@ -300,17 +325,18 @@ public class MainActivity extends BaseActivity {
             statusRow(col, IconView.WARN, UI.AMBER, false, "Battery " + battery + "%. Plug in so WakeUp can ring at "
                     + Fmt.time(n.time) + ".", null, null);
         } else if (StayAwake.isPending(this) && stayLeft > 0) {
-            long s = (stayLeft + 999) / 1000;
-            String timeStr = s >= 60 ? (s / 60) + " min" : s + "s";
-            statusRow(col, IconView.CLOCK, UI.AMBER, false, "Stay-awake check in " + timeStr, "I'm up",
-                    new View.OnClickListener() {
-                        @Override
-                        public void onClick(View v) {
-                            UI.haptic(v, UI.H_CONFIRM);
-                            StayAwake.cancel(MainActivity.this);
-                            render();
-                        }
-                    });
+            if (StayAwake.isDue(this)) {
+                statusRow(col, IconView.STEPS, UI.AMBER, false, "Stay-awake check is waiting", "Walk now",
+                        new View.OnClickListener() {
+                            @Override
+                            public void onClick(View v) {
+                                startActivity(new Intent(MainActivity.this, StayAwakeActivity.class));
+                            }
+                        });
+            } else {
+                statusRow(col, IconView.CLOCK, UI.AMBER, false, "Stay-awake check at "
+                        + Fmt.time(MorningState.stayPromptAt(this)) + ". Keep moving.", null, null);
+            }
         } else if (issues > 0) {
             statusRow(col, -1, UI.AMBER, true, issues + (issues == 1 ? " setting needed." : " settings needed.")
                     + " The alarm may not ring on time.", null, new View.OnClickListener() {

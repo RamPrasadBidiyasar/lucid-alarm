@@ -72,6 +72,9 @@ public class MissionActivity extends BaseActivity implements SensorEventListener
         setupLockscreen();
         plan = PlanStore.get(this, RingService.planId);
         if (plan == null) plan = new Plan();
+        // A test has no ring number, so its own time picks the mission.
+        long day = RingService.test ? RingService.ringTimeMs / 1000 : RingService.ringTimeMs / 86400000L;
+        plan.mission = plan.missionFor(day, RingService.ringIndex); // this copy is never saved
         if (Plan.MISSION_MATH.equals(plan.mission)) total = 3;
 
         LinearLayout root = column();
@@ -173,6 +176,7 @@ public class MissionActivity extends BaseActivity implements SensorEventListener
     @Override
     protected void onResume() {
         super.onResume();
+        RingService.screenBusy = true;
         handler.post(poll);
         if (Plan.MISSION_SHAKE.equals(plan.mission)) {
             sensors = (SensorManager) getSystemService(Context.SENSOR_SERVICE);
@@ -183,6 +187,7 @@ public class MissionActivity extends BaseActivity implements SensorEventListener
 
     @Override
     protected void onPause() {
+        RingService.screenBusy = false;
         handler.removeCallbacks(poll);
         if (sensors != null) sensors.unregisterListener(this);
         super.onPause();

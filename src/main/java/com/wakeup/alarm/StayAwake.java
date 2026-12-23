@@ -11,21 +11,24 @@ import com.wakeup.R;
 import com.wakeup.data.MorningState;
 import com.wakeup.data.PlanStore;
 import com.wakeup.model.Plan;
+import com.wakeup.steps.StepCounter;
 import com.wakeup.ui.screen.MainActivity;
 import com.wakeup.ui.screen.StayAwakeActivity;
 import com.wakeup.util.Fmt;
 import java.util.Calendar;
 
 /**
- * Five minutes after you confirm you are awake, one prompt asks "Still up?". Ignore it for a
- * minute and the rings resume. A second alarm enforces the deadline, so it works even if the
+ * Two checks after you confirm you are awake, about 5 and 15 minutes later. Each needs a short walk
+ * within two minutes, or the rings resume. A second alarm enforces the deadline, so it works even if the
  * prompt screen never opens.
  */
 public final class StayAwake {
     public static final String ACTION_PROMPT = "com.wakeup.STAY_PROMPT";
     public static final String ACTION_DEADLINE = "com.wakeup.STAY_DEADLINE";
-    public static final long DELAY_MS = 5 * 60 * 1000L;
-    public static final long WINDOW_MS = 60 * 1000L;
+    public static final long WINDOW_MS = 2 * 60 * 1000L;
+    private static final long EXTRA_MS = 30 * 1000L;
+    /** Wait before each check, counted from the confirmation and then from the previous check. */
+    private static final long[] DELAYS_MS = {5 * 60 * 1000L, 10 * 60 * 1000L};
 
     private static final int REQ_PROMPT = 3;
     private static final int REQ_DEADLINE = 4;
@@ -38,25 +41,61 @@ public final class StayAwake {
         return MorningState.stayPromptAt(c) > 0;
     }
 
-    public static void schedule(Context c) {
-        long prompt = System.currentTimeMillis() + DELAY_MS;
-        long deadline = prompt + WINDOW_MS;
-        MorningState.setStayPending(c, prompt, deadline);
+    /** @param round 1 for the first check */
+    public static void schedule(Context c, int round) {
+        long prompt = System.currentTimeMillis() + DELAYS_MS[round - 1];
+        MorningState.setStayPending(c, round, prompt, prompt + WINDOW_MS);
+        rearm(c);
+    }
+
+    /** Sets the pending check's alarms again at their saved times, after a restart or a clock change. */
+    public static void rearm(Context c) {
+        long prompt = MorningState.stayPromptAt(c);
+        long deadline = MorningState.stayDeadline(c);
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, prompt, receiver(c, REQ_PROMPT, ACTION_PROMPT));
+        armDeadline(c, deadline);
+    }
+
+    private static void armDeadline(Context c, long deadline) {
+        AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         PendingIntent show = PendingIntent.getActivity(c, 0, new Intent(c, MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         am.setAlarmClock(new AlarmManager.AlarmClockInfo(deadline, show),
                 receiver(c, REQ_DEADLINE, ACTION_DEADLINE));
     }
 
-    /** Stops the check: either you tapped "I'm up", or the day ended some other way. */
+    public static boolean isDue(Context c) {
+        return isPending(c) && System.currentTimeMillis() >= MorningState.stayPromptAt(c);
+    }
+
+    /** You walked: move on to the next check, or finish after the last one. */
+    public static void passed(Context c) {
+        if (!isPending(c)) return;
+        int round = MorningState.stayRound(c);
+        cancel(c);
+        if (round < DELAYS_MS.length) schedule(c, round + 1);
+    }
+
+    /** Stops the checks: the last one passed, or the day ended some other way. */
     public static void cancel(Context c) {
         AlarmManager am = (AlarmManager) c.getSystemService(Context.ALARM_SERVICE);
         am.cancel(receiver(c, REQ_PROMPT, ACTION_PROMPT));
         am.cancel(receiver(c, REQ_DEADLINE, ACTION_DEADLINE));
         MorningState.clearStayPending(c);
         ((NotificationManager) c.getSystemService(Context.NOTIFICATION_SERVICE)).cancel(NOTIF_ID);
+    }
+
+    /** Time is up. Someone still walking gets a little longer instead of a siren. */
+    public static void deadlineReached(Context c) {
+        if (!isPending(c)) return;
+        if (StepCounter.walkingNow()) {
+            long deadline = System.currentTimeMillis() + EXTRA_MS;
+            MorningState.setStayPending(c, MorningState.stayRound(c), MorningState.stayPromptAt(c), deadline);
+            armDeadline(c, deadline);
+        } else {
+            resume(c);
+        }
     }
 
     /** You did not answer in time: the day is not confirmed any more, so the rings come back. */
@@ -103,7 +142,7 @@ public final class StayAwake {
         Notification n = new Notification.Builder(c, CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_ring)
                 .setContentTitle("Still up?")
-                .setContentText("Tap within a minute or the rings start again.")
+                .setContentText("Walk " + StepCounter.CHECK + " steps within 2 minutes or the rings start again.")
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setTimeoutAfter(WINDOW_MS)

@@ -16,7 +16,7 @@ public class BootReceiver extends BroadcastReceiver {
             if (now >= deadline) {
                 StayAwake.resume(context);
             } else {
-                StayAwake.schedule(context);
+                StayAwake.rearm(context);
             }
         }
     }

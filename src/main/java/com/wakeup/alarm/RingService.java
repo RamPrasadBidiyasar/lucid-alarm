@@ -20,6 +20,8 @@ import com.wakeup.R;
 import com.wakeup.data.MorningState;
 import com.wakeup.data.PlanStore;
 import com.wakeup.model.Plan;
+import com.wakeup.steps.StepCounter;
+import com.wakeup.steps.WalkProgress;
 import com.wakeup.ui.screen.RingActivity;
 import com.wakeup.util.Fmt;
 
@@ -32,12 +34,13 @@ public class RingService extends Service {
     public static final String ACTION_QUIET = "com.wakeup.QUIET";
     public static final String ACTION_STOP_RING = "com.wakeup.STOP_RING";
     public static final String ACTION_STOP_ALL = "com.wakeup.STOP_ALL";
-    public static final String EXTRA_SECONDS = "seconds";
+    private static final String EXTRA_QUIET_MS = "quietMs";
 
     public static final long QUIET_MS = 60000;
     private static final float RAMP_BASE = 0.92f / 90f; // 90 seconds to reach full volume
     private static final int NOTIF_ID = 7;
     private static final String CHANNEL = "ring";
+    private static final String CHANNEL_BUSY = "ring_busy";
 
     public static volatile boolean ringing;
     public static volatile float gain = MorningState.START_GAIN;
@@ -50,7 +53,11 @@ public class RingService extends Service {
     /** True for a preview or a test alarm. Confirming a test must not cancel the real day. */
     public static volatile boolean test;
 
+    /** True while the ring, mission or confirm screen is in front. A new ring must not replace it. */
+    public static volatile boolean screenBusy;
+
     private SirenPlayer siren;
+    private boolean buzzing;
     private Vibrator vibrator;
     private PowerManager.WakeLock wakeLock;
     private AudioManager audio;
@@ -70,8 +77,12 @@ public class RingService extends Service {
     }
 
     public static void startQuiet(Context c) {
+        startQuiet(c, QUIET_MS);
+    }
+
+    public static void startQuiet(Context c, long ms) {
         try {
-            c.startService(new Intent(c, RingService.class).setAction(ACTION_QUIET));
+            c.startService(new Intent(c, RingService.class).setAction(ACTION_QUIET).putExtra(EXTRA_QUIET_MS, ms));
         } catch (RuntimeException ignored) {
         }
     }
@@ -87,7 +98,7 @@ public class RingService extends Service {
         if (ACTION_START.equals(action)) {
             handleStart(intent);
         } else if (ACTION_QUIET.equals(action)) {
-            if (ringing) quietUntil = System.currentTimeMillis() + QUIET_MS;
+            if (ringing) quietUntil = System.currentTimeMillis() + intent.getLongExtra(EXTRA_QUIET_MS, QUIET_MS);
         } else if (ACTION_STOP_RING.equals(action)) {
             if (ringing && !test) MorningState.incStopped(this);
             stopEverything();
@@ -121,8 +132,15 @@ public class RingService extends Service {
             // After the last ring, give it one more interval, then end the morning as missed.
             stopAt = ringIndex >= ringTotal ? t + p.interval * 60000L : Long.MAX_VALUE;
         }
-        quietUntil = 0;
+        // Mid-mission or mid-walk: keep the quiet you have earned.
+        long quiet = screenBusy && ringing ? quietUntil : 0;
+        if (screenBusy && p.quiet && StepCounter.walkingNow()) {
+            quiet = Math.max(quiet, StepCounter.lastStepAt() + WalkProgress.WALKING_MS);
+        }
+        quietUntil = quiet;
 
+        // Android only lights the screen for a new notification, not for an update of the last ring's.
+        if (ringing && !screenBusy) stopForeground(true);
         startForeground(NOTIF_ID, buildNotification());
 
         if (!ringing) {
@@ -133,7 +151,7 @@ public class RingService extends Service {
 
             PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "wakeup:ring");
-            wakeLock.acquire(20 * 60 * 1000L);
+            wakeLock.setReferenceCounted(false);
 
             audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
             originalVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM);
@@ -141,17 +159,17 @@ public class RingService extends Service {
 
             siren = new SirenPlayer();
             siren.setSound(p.sound);
-            siren.setGain(gain);
+            siren.setGain(lastTick < quietUntil ? 0f : gain);
             siren.start();
 
             if (p.vibration) {
                 vibrator = (Vibrator) getSystemService(Context.VIBRATOR_SERVICE);
-                vibrator.vibrate(VibrationEffect.createWaveform(new long[]{0, 500, 300, 500, 300, 900, 600}, 0));
             }
 
             registerVolumeGuard();
             handler.post(tick);
         }
+        wakeLock.acquire(20 * 60 * 1000L); // renewed by every ring
     }
 
     private final Runnable tick = new Runnable() {
@@ -168,6 +186,7 @@ public class RingService extends Service {
                 gain = Math.min(1f, gain + rate * dt);
             }
             if (siren != null) siren.setGain(quiet ? 0f : gain);
+            buzz(!StepCounter.walkingNow());
             if (now - lastSaved > 3000) {
                 MorningState.setGain(RingService.this, gain);
                 lastSaved = now;
@@ -183,6 +202,14 @@ public class RingService extends Service {
             handler.postDelayed(this, 200);
         }
     };
+
+    /** Vibration pauses while you walk, like the sound. */
+    private void buzz(boolean on) {
+        if (vibrator == null || on == buzzing) return;
+        buzzing = on;
+        if (on) vibrator.vibrate(VibrationEffect.createWaveform(new long[]{0, 500, 300, 500, 300, 900, 600}, 0));
+        else vibrator.cancel();
+    }
 
     private void registerVolumeGuard() {
         volumeGuard = new BroadcastReceiver() {
@@ -205,6 +232,7 @@ public class RingService extends Service {
             siren = null;
             if (vibrator != null) vibrator.cancel();
             vibrator = null;
+            buzzing = false;
             if (volumeGuard != null) {
                 try {
                     unregisterReceiver(volumeGuard);
@@ -230,28 +258,40 @@ public class RingService extends Service {
         super.onDestroy();
     }
 
-    private Notification buildNotification() {
-        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+    public static boolean channelExists(Context c) {
+        return c.getSystemService(NotificationManager.class).getNotificationChannel(CHANNEL) != null;
+    }
+
+    public static void createChannel(Context c) {
         NotificationChannel ch = new NotificationChannel(CHANNEL, "Alarm ringing", NotificationManager.IMPORTANCE_HIGH);
         ch.setSound(null, null);
         ch.enableVibration(false);
         ch.setLockscreenVisibility(Notification.VISIBILITY_PUBLIC);
-        nm.createNotificationChannel(ch);
+        c.getSystemService(NotificationManager.class).createNotificationChannel(ch);
+    }
 
-        Intent open = new Intent(this, RingActivity.class)
+    private Notification buildNotification() {
+        createChannel(this);
+        if (screenBusy) {
+            getSystemService(NotificationManager.class).createNotificationChannel(new NotificationChannel(
+                    CHANNEL_BUSY, "Alarm ringing while you are on it", NotificationManager.IMPORTANCE_LOW));
+        }
+
+        Intent open = RingActivity.currentStep(this, planId, test)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent pi = PendingIntent.getActivity(this, 0, open,
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
-        return new Notification.Builder(this, CHANNEL)
+        boolean confirmNext = !test && MorningState.missionDone(this);
+        Notification.Builder b = new Notification.Builder(this, screenBusy ? CHANNEL_BUSY : CHANNEL)
                 .setSmallIcon(R.drawable.ic_stat_ring)
                 .setContentTitle("WakeUp · Ring " + ringIndex + " of " + ringTotal)
-                .setContentText("Tap to solve and stop this ring")
+                .setContentText(confirmNext ? "Tap to confirm you are awake" : "Tap to solve and stop this ring")
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setOngoing(true)
-                .setContentIntent(pi)
-                .setFullScreenIntent(pi, true)
-                .build();
+                .setContentIntent(pi);
+        if (!screenBusy) b.setFullScreenIntent(pi, true);
+        return b.build();
     }
 }

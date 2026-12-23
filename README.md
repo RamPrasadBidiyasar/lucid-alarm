@@ -30,25 +30,30 @@ your phone's system font instead of Sora and Inter.</sub>
 ## How a morning works
 
 ```
-Ring 1 starts quiet and gets louder ──► Solve the math ──► That ring stops
+Ring 1 starts quiet and gets louder ──► Solve a mission ─► That ring stops
         │                                                       │
         │                              the next ring still comes in 5 minutes
         ▼                                                       ▼
-   Confirm you are awake (type, hold, scan or tap) ──► every remaining ring is cancelled
+   Get up and walk 40 steps ───────────────────► every remaining ring is cancelled
                                                          tomorrow's routine arms itself
-                                                         a "Still up?" check comes 5 minutes later
+                                                         two short walking checks, 5 and 15 min later
 ```
 
 - A **routine** rings from a start time at a fixed interval until a hard stop, on the days you choose.
   Example: 6:00 AM, every 5 minutes, until 9:00 AM, Monday to Friday.
 - The siren **starts quiet and rises to full volume in about 2 minutes**, and keeps ringing until you
   stop it. Pick a siren, beacon or chime.
-- **Solving a mission** (math, typing or shake) stops only the current ring. The siren is quiet for
+- **Solving a mission** (math, typing or shake, mixed on every ring) stops only the current ring. The siren is quiet for
   60 seconds while you solve, and each correct step restarts those 60 seconds.
 - **Confirming you are awake** cancels every remaining ring for the day and arms tomorrow's routine.
-  Type "I am awake", hold a button for 5 seconds, scan a QR code or any barcode, or tap an NFC tag.
-- A **stay-awake check** comes 5 minutes after you confirm. Ignore it for a minute and the rings
-  resume. It can be switched off in Settings.
+  By default you walk 40 steps with the phone. A ringing siren goes quiet while you walk and returns
+  if you stop. You can choose a QR code, any barcode or an NFC tag instead. Typing and holding are
+  still there, but they are easy to do in bed.
+- Two **stay-awake checks** come about 5 and 15 minutes after you confirm. Walk 15 steps within
+  2 minutes or the rings resume. They can be switched off in Settings.
+- **Nothing is asked twice.** After one solved mission, later rings that day open the walk directly.
+  A ring that comes while you are walking or solving never closes that screen or resets your steps.
+- The **emergency stop** silences the current ring only. The next one still comes.
 - **Skip** tomorrow's alarm from Home, or **pause** all alarms until a date in Settings.
 - A quiet **battery nudge** appears in the 8 hours before the alarm, only if the phone is low and
   not charging.
@@ -81,9 +86,9 @@ that source.
 
 ## After installing
 
-1. Open **Settings** (top right) and fix everything marked *Fix*.
-2. Optional: create a QR code in **Settings > Wake-up QR code** and stick it somewhere you must walk
-   to, then choose Scan under *Confirm awake*. Typing is the default.
+1. Open the app and answer the pop-ups. It asks for physical activity (to count steps),
+   notifications and battery use, and opens the right page for anything Android has no pop-up for.
+2. Open a routine and tap **Preview this routine** in the daytime, to check your steps are counted.
 3. Lock the phone and run **Test a real alarm in 1 minute**. That is the only real proof it works.
    A test never cancels the real day.
 
@@ -95,13 +100,14 @@ src/main/java/com/wakeup
   data/         PlanStore (saved routines), MorningState (what happened today, settings)
   alarm/        Scheduler, AlarmReceiver, ReminderReceiver, BootReceiver, RingService, SirenPlayer,
                 Awake, StayAwake, BedtimeCheck, Reliability
+  steps/        StepCounter, StepRhythm (steps from the motion sensor when needed)
   util/         Fmt, time formatting
-  ui/           UI design tokens and factories, BaseActivity, Rows, Segmented, Paste
+  ui/           UI design tokens and factories, BaseActivity, PermissionFlow, Rows, Segmented, Paste
   ui/widget/    Custom views: IconView, SwitchView, PulseView, CheckView, VolumeBars, ScanFrameView
   ui/sheet/     Bottom sheets: Sheet, TimeSheet, FixSheet, HistorySheet
   ui/screen/    One Activity per screen
 src/main/res    Theme, transitions, launcher icon
-src/test/java   Unit tests for the ring-time maths and formatting
+src/test/java   Unit tests for ring times, step counting, mixed missions and formatting
 docs/           Icon and screen images used by this README
 scripts/        setup-sdk.sh
 build-apk.sh    One command to an APK
@@ -118,6 +124,7 @@ break the chain, and `BootReceiver` re-arms after a reboot or a clock change.
 
 - Android cannot be forced past the phone's hardware maximum volume, and the app cannot stop you
   from powering off or force-stopping it. Use the reliability screen and test the alarm.
+- Moving the phone in a steady walking rhythm by hand can still fool the step counter.
 - Built against platform 30 so the old Maven Android plugin works. Newer permission checks
   (exact alarms, full-screen intent) are called by reflection.
 - Not yet proven over a long run of real mornings. Keep a backup alarm for the first few nights.

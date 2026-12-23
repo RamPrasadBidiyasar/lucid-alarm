@@ -11,7 +11,7 @@ import android.view.View;
 public class IconView extends View {
     public static final int CHEV_R = 0, CHEV_L = 1, CHEV_D = 2, CLOSE = 3, PLUS = 4, CHECK = 5,
             SLIDERS = 6, QR = 7, CALC = 8, KEYBOARD = 9, SHAKE = 10, SPEAKER = 11, SPEAKER_MUTE = 12,
-            CLOCK = 13, TORCH = 14, WARN = 15, EDIT = 16;
+            CLOCK = 13, TORCH = 14, WARN = 15, EDIT = 16, STEPS = 17;
 
     private int type;
     private int color;
@@ -120,6 +120,10 @@ public class IconView extends View {
             case EDIT:
                 poly(c, s, 4, 20, 5, 15, 16, 4, 20, 8, 9, 19, 4, 20);
                 l(c, s, 14, 6, 18, 10);
+                break;
+            case STEPS:
+                box(c, s, 5, 7, 10, 15, 2.5f); box(c, s, 5.5f, 18, 9.5f, 21, 1.5f);
+                box(c, s, 14, 3, 19, 11, 2.5f); box(c, s, 14.5f, 14, 18.5f, 17, 1.5f);
                 break;
             default:
                 break;
